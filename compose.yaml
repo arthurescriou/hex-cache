@@ -1,0 +1,24 @@
+name: hex-cache
+
+services:
+  hex-cache:
+    image: mitmproxy/mitmproxy:12.2.3
+    # allow_hosts: only Hex traffic is decrypted and cached. Any other HTTPS
+    # request sent through the proxy is tunnelled as-is, unread.
+    command: >-
+      mitmdump
+      --listen-port 8080
+      --set allow_hosts='^(hex\.pm|repo\.hex\.pm):443$$'
+      --set flow_detail=0
+      --set connection_strategy=lazy
+      -s /addon/hex_cache.py
+    environment:
+      # mitmdump's log goes through Python stdout, block-buffered without a TTY.
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "127.0.0.1:8899:8080"
+    volumes:
+      - ./addon:/addon:ro
+      - ./state/cache:/cache
+      - ./state/ca:/home/mitmproxy/.mitmproxy
+    restart: unless-stopped

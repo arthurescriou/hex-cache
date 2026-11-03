@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Manage the local Hex caching proxy. Run from anywhere.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CACHE="$ROOT/state/cache"
+CA="$ROOT/state/ca/mitmproxy-ca-cert.pem"
+
+compose() { docker compose --project-directory "$ROOT" "$@"; }
+
+case "${1:-help}" in
+  up)
+    compose up -d
+    for _ in $(seq 1 30); do [ -f "$CA" ] && break; sleep 1; done
+    [ -f "$CA" ] || { echo "CA not generated, see: hexcache logs" >&2; exit 1; }
+    echo "HTTPS_PROXY=http://127.0.0.1:8899"
+    echo "GLEAM_CACERTS_PATH=$CA"
+    ;;
+  down) compose down ;;
+  ca) echo "$CA" ;;
+  logs) compose logs -f --tail 100 ;;
+  stats)
+    echo "metadata entries: $(find "$CACHE" -name meta.json -not -path '*/tarballs/*' 2>/dev/null | wc -l | tr -d ' ')"
+    echo "tarballs:         $(find "$CACHE/repo.hex.pm/tarballs" -name meta.json 2>/dev/null | wc -l | tr -d ' ')"
+    du -sh "$CACHE" 2>/dev/null || true
+    ;;
+  purge)
+    case "${2:-}" in
+      "") echo "usage: hexcache purge <package> | --metadata | --all" >&2; exit 2 ;;
+      --all) rm -rf "${CACHE:?}"/* ;;
+      # Version lists and release info only: tarballs never change once published.
+      --metadata) rm -rf "$CACHE/hex.pm" "$CACHE/repo.hex.pm/packages" ;;
+      *)
+        [[ "$2" =~ ^[a-z0-9_]+$ ]] || { echo "invalid package name: $2" >&2; exit 2; }
+        rm -rf "$CACHE/hex.pm/api/packages/$2" "$CACHE/repo.hex.pm/packages/$2"
+        ;;
+    esac
+    echo "purged ${2}"
+    ;;
+  *)
+    echo "usage: hexcache up | down | ca | logs | stats | purge <package|--metadata|--all>"
+    ;;
+esac

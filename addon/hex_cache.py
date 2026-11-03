@@ -1,0 +1,95 @@
+"""mitmproxy addon: never-expiring disk cache for Hex package traffic.
+
+Serves a cached copy of every successful GET to the Hex API and repository,
+so a URL is fetched from hex.pm at most once until it is purged.
+"""
+
+import json
+import logging
+import os
+import pathlib
+import re
+import shutil
+import tempfile
+
+from mitmproxy import http
+
+CACHE_DIR = pathlib.Path(os.environ.get("HEX_CACHE_DIR", "/cache"))
+
+# Only package data is cached. Everything else on these hosts (OAuth, keys,
+# publishing) is passed through untouched.
+CACHEABLE = {
+    "hex.pm": re.compile(r"^/api/packages/[a-z0-9_]+(/releases/[A-Za-z0-9.+-]+)?$"),
+    "repo.hex.pm": re.compile(r"^/(packages/[a-z0-9_]+|tarballs/[a-z0-9_]+-[A-Za-z0-9.+-]+\.tar)$"),
+}
+
+# Recomputed from the body on replay; hop-by-hop headers must not be replayed.
+DROPPED_HEADERS = {"content-length", "transfer-encoding", "connection", "date", "age"}
+
+
+def _entry(flow: http.HTTPFlow) -> pathlib.Path | None:
+    request = flow.request
+    pattern = CACHEABLE.get(request.pretty_host)
+    if request.method != "GET" or pattern is None:
+        return None
+    # An authenticated request may return private data: never share it.
+    if "authorization" in request.headers or request.query:
+        return None
+    if not pattern.match(request.path):
+        return None
+    return CACHE_DIR / request.pretty_host / request.path.lstrip("/")
+
+
+def request(flow: http.HTTPFlow) -> None:
+    entry = _entry(flow)
+    if entry is None:
+        return
+    meta_file = entry / "meta.json"
+    if not meta_file.exists():
+        logging.info("hex-cache MISS %s%s", flow.request.pretty_host, flow.request.path)
+        return
+    meta = json.loads(meta_file.read_text())
+    headers = http.Headers(
+        [(name.encode(), value.encode()) for name, value in meta["headers"]]
+    )
+    response = http.Response.make(meta["status"], b"", headers)
+    response.raw_content = (entry / "body").read_bytes()
+    response.headers["content-length"] = str(len(response.raw_content))
+    response.headers["x-hex-cache"] = "hit"
+    flow.response = response
+    flow.metadata["hex_cache_hit"] = True
+    logging.info("hex-cache HIT  %s%s", flow.request.pretty_host, flow.request.path)
+
+
+def response(flow: http.HTTPFlow) -> None:
+    entry = _entry(flow)
+    if entry is None or flow.metadata.get("hex_cache_hit"):
+        return
+    # Only 200s are kept: a package or release missing today (404) may be
+    # published tomorrow, and a 429 must never be replayed.
+    if flow.response is None or flow.response.status_code != 200:
+        return
+    headers = [
+        (name, value)
+        for name, value in flow.response.headers.items(multi=True)
+        if name.lower() not in DROPPED_HEADERS
+    ]
+    # Staged in a sibling temp dir then moved in, so a concurrent reader never
+    # sees a half-written entry.
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    staging = pathlib.Path(tempfile.mkdtemp(dir=entry.parent, prefix=".tmp-"))
+    (staging / "body").write_bytes(flow.response.raw_content or b"")
+    (staging / "meta.json").write_text(
+        json.dumps({"status": 200, "headers": headers})
+    )
+    if (entry / "meta.json").exists():
+        shutil.rmtree(staging)
+        return
+    # The entry dir may already hold child entries (a package's releases), so
+    # files are moved one by one. meta.json goes last: it marks the entry as
+    # complete.
+    entry.mkdir(exist_ok=True)
+    for name in ("body", "meta.json"):
+        os.replace(staging / name, entry / name)
+    staging.rmdir()
+    logging.info("hex-cache STORE %s%s", flow.request.pretty_host, flow.request.path)
