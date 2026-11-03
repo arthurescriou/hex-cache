@@ -20,6 +20,10 @@ is enough).
 ./bin/hexcache up
 ```
 
+This pulls [`arthurescriou/hex-cache`](https://hub.docker.com/r/arthurescriou/hex-cache)
+(linux/amd64 and linux/arm64). After editing `addon/hex_cache.py`, rebuild it from
+your checkout with `docker compose up -d --build`.
+
 The first start generates a CA in `state/ca/` and prints the two values to give
 Gleam. Add them to the `.mise.local.toml` of each Gleam project (not to a
 committed file, since the path is per machine):
@@ -126,12 +130,22 @@ bridge address instead of `127.0.0.1`.
 ## Layout
 
 ```text
-compose.yaml        the proxy container (mitmproxy/mitmproxy:12.2.3)
+Dockerfile          the image: mitmproxy/mitmproxy:12.2.3 plus the addon
+compose.yaml        runs the image with state/ mounted
 addon/hex_cache.py  the cache, loaded by mitmdump
 bin/hexcache        helper script
 bin/status.py       `hexcache status` and `list` (Python 3 stdlib, runs on the host)
 state/              CA, cache and access log, created on first start, never committed
 ```
+
+## Releasing the image
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 \
+  -t arthurescriou/hex-cache:<version> -t arthurescriou/hex-cache:latest --push .
+```
+
+Then bump the tag in `compose.yaml`.
 
 ## License
 

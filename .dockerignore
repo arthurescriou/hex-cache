@@ -1,0 +1,3 @@
+# state/ holds the CA private key: never send it to a builder.
+state/
+.git/
