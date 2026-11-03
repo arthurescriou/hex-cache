@@ -20,5 +20,6 @@ services:
     volumes:
       - ./addon:/addon:ro
       - ./state/cache:/cache
+      - ./state/log:/log
       - ./state/ca:/home/mitmproxy/.mitmproxy
     restart: unless-stopped

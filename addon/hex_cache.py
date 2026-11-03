@@ -11,10 +11,14 @@ import pathlib
 import re
 import shutil
 import tempfile
+import time
 
 from mitmproxy import http
 
 CACHE_DIR = pathlib.Path(os.environ.get("HEX_CACHE_DIR", "/cache"))
+# One line per cache event, read by `hexcache status`. Outlives container
+# restarts, unlike the container log.
+ACCESS_LOG = pathlib.Path(os.environ.get("HEX_CACHE_LOG", "/log/access.log"))
 
 # Only package data is cached. Everything else on these hosts (OAuth, keys,
 # publishing) is passed through untouched.
@@ -40,13 +44,21 @@ def _entry(flow: http.HTTPFlow) -> pathlib.Path | None:
     return CACHE_DIR / request.pretty_host / request.path.lstrip("/")
 
 
+def _record(event: str, flow: http.HTTPFlow) -> None:
+    url = flow.request.pretty_host + flow.request.path
+    logging.info("hex-cache %-5s %s", event, url)
+    ACCESS_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with ACCESS_LOG.open("a") as log:
+        log.write(f"{int(time.time())} {event} {url}\n")
+
+
 def request(flow: http.HTTPFlow) -> None:
     entry = _entry(flow)
     if entry is None:
         return
     meta_file = entry / "meta.json"
     if not meta_file.exists():
-        logging.info("hex-cache MISS %s%s", flow.request.pretty_host, flow.request.path)
+        _record("MISS", flow)
         return
     meta = json.loads(meta_file.read_text())
     headers = http.Headers(
@@ -58,7 +70,7 @@ def request(flow: http.HTTPFlow) -> None:
     response.headers["x-hex-cache"] = "hit"
     flow.response = response
     flow.metadata["hex_cache_hit"] = True
-    logging.info("hex-cache HIT  %s%s", flow.request.pretty_host, flow.request.path)
+    _record("HIT", flow)
 
 
 def response(flow: http.HTTPFlow) -> None:
@@ -92,4 +104,4 @@ def response(flow: http.HTTPFlow) -> None:
     for name in ("body", "meta.json"):
         os.replace(staging / name, entry / name)
     staging.rmdir()
-    logging.info("hex-cache STORE %s%s", flow.request.pretty_host, flow.request.path)
+    _record("STORE", flow)

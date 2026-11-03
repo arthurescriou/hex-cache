@@ -8,12 +8,13 @@ Gleam has no mirror setting, but it honours `HTTPS_PROXY`. This container is a
 keeps every successful package response on disk with no expiry, and replays it
 on later requests. Any other HTTPS traffic sent through it is tunnelled unread.
 
-Full design notes, test results and gotchas:
-[Local Hex caching proxy](https://claude.ai/artifact/LJtdctgo3fWCdBSARjf2CR).
+Tested on macOS with Docker Desktop, Gleam 1.17.0 and mitmproxy 12.2.3. Docker
+Engine on Linux is untested (see Docker below).
 
 ## Quick start
 
-Requires Docker Desktop.
+Requires Docker Desktop and Python 3.9 or later on the host (the one macOS ships
+is enough).
 
 ```bash
 ./bin/hexcache up
@@ -46,14 +47,34 @@ Run as `./bin/hexcache`, or put `bin/` on your `PATH`.
 | `hexcache down`               | Stop it                                             |
 | `hexcache ca`                 | Print the CA path                                   |
 | `hexcache logs`               | Follow the log: `MISS`, `STORE`, `HIT` per URL      |
-| `hexcache stats`              | Entry counts and disk size                          |
-| `hexcache purge <package>`    | Forget one package's version list and release info  |
-| `hexcache purge --metadata`   | Forget every version list, keep tarballs            |
-| `hexcache purge --all`        | Empty the cache                                     |
+| `hexcache status`             | Proxy state, cache contents, hits and misses        |
+| `hexcache status <package>`   | Cached releases and tarballs of one package         |
+| `hexcache list`               | Every cached package: versions, tarballs, size, hits |
+| `hexcache remove <package>…`  | Drop packages from the cache, tarballs included     |
+| `hexcache clear`              | Empty the cache                                     |
+| `hexcache clear --metadata`   | Drop every version list, keep the tarballs          |
 
 Nothing expires. The cached version list of a package does not show releases
 published after it was first fetched, so `gleam deps update` and `gleam add`
-miss them until you purge that package. No restart is needed after a purge.
+miss them until you `hexcache remove` that package. No restart is needed after
+a removal.
+
+`hexcache status` reads `state/log/access.log`, one line per `HIT`, `MISS` or
+`STORE`, so its counters survive restarts and `clear`. "API calls saved" counts
+the hits on `hex.pm/api`, the only rate-limited endpoint. Delete that file to
+reset them.
+
+```text
+Proxy      running on 127.0.0.1:8899
+Cache      63 packages, 63 releases, 28 tarballs, 1.1 MB
+Last call  7 s ago
+
+                         24h        7d       all
+hits                     166       166       166
+misses                    30        30        30
+hit rate                 85%       85%       85%
+API calls saved           83        83        83
+```
 
 ## Docker
 
@@ -86,6 +107,10 @@ docker build \
 
 Without the build argument, the same Dockerfile goes straight to hex.pm.
 
+`host.docker.internal` is a Docker Desktop name. On Docker Engine on Linux, add
+`--add-host=host.docker.internal:host-gateway` and publish the port on the
+bridge address instead of `127.0.0.1`.
+
 ## Security
 
 `state/ca/` holds a CA private key that can sign a certificate for any site.
@@ -104,5 +129,10 @@ Without the build argument, the same Dockerfile goes straight to hex.pm.
 compose.yaml        the proxy container (mitmproxy/mitmproxy:12.2.3)
 addon/hex_cache.py  the cache, loaded by mitmdump
 bin/hexcache        helper script
-state/              CA and cache, created on first start, never committed
+bin/status.py       `hexcache status` and `list` (Python 3 stdlib, runs on the host)
+state/              CA, cache and access log, created on first start, never committed
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
