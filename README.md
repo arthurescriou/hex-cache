@@ -41,6 +41,25 @@ proxy-aware tool run by mise fails until `hexcache up`. Keep the block out of
 projects whose HTTP clients follow `HTTPS_PROXY` (Python services using httpx,
 for example).
 
+### Without cloning the repository
+
+The image runs on its own; only the three mounted folders need to persist:
+
+```bash
+mkdir -p ~/.hex-cache/{cache,log,ca}
+docker run -d --name hex-cache --restart unless-stopped \
+  -p 127.0.0.1:8899:8080 \
+  -v ~/.hex-cache/cache:/cache \
+  -v ~/.hex-cache/log:/log \
+  -v ~/.hex-cache/ca:/home/mitmproxy/.mitmproxy \
+  arthurescriou/hex-cache:0.1.0
+```
+
+The CA appears in `~/.hex-cache/ca/mitmproxy-ca-cert.pem` a few seconds after the
+first start: use that path as `GLEAM_CACERTS_PATH`. Follow the cache with
+`docker logs -f hex-cache`. The `hexcache` commands need a clone, since they read
+the repository's `state/` folder.
+
 ## Commands
 
 Run as `./bin/hexcache`, or put `bin/` on your `PATH`.
