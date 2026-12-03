@@ -77,10 +77,7 @@ Run as `./bin/hexcache`, or put `bin/` on your `PATH`.
 | `hexcache clear`              | Empty the cache                                     |
 | `hexcache clear --metadata`   | Drop every version list, keep the tarballs          |
 
-Nothing expires. The cached version list of a package does not show releases
-published after it was first fetched, so `gleam deps update` and `gleam add`
-miss them until you `hexcache remove` that package. No restart is needed after
-a removal.
+Nothing expires. Version lists are not cached, so new releases show up at once.
 
 `hexcache status` reads `state/log/access.log`, one line per `HIT`, `MISS` or
 `STORE`, so its counters survive restarts and `clear`. "API calls saved" counts
