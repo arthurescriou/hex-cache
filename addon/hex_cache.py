@@ -24,7 +24,8 @@ ACCESS_LOG = pathlib.Path(os.environ.get("HEX_CACHE_LOG", "/log/access.log"))
 # publishing) is passed through untouched.
 CACHEABLE = {
     "hex.pm": re.compile(r"^/api/packages/[a-z0-9_]+(/releases/[A-Za-z0-9.+-]+)?$"),
-    "repo.hex.pm": re.compile(r"^/(packages/[a-z0-9_]+|tarballs/[a-z0-9_]+-[A-Za-z0-9.+-]+\.tar)$"),
+    # Not version lists (/packages/<name>): they change with every release.
+    "repo.hex.pm": re.compile(r"^/tarballs/[a-z0-9_]+-[A-Za-z0-9.+-]+\.tar$"),
 }
 
 # Recomputed from the body on replay; hop-by-hop headers must not be replayed.
