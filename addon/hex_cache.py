@@ -1,7 +1,8 @@
 """mitmproxy addon: never-expiring disk cache for Hex package traffic.
 
 Serves a cached copy of every successful GET to the Hex API and repository,
-so a URL is fetched from hex.pm at most once until it is purged.
+so a tarball or release is fetched from hex.pm at most once until it is
+purged. Version lists change with every release, so they expire.
 """
 
 import json
@@ -27,6 +28,15 @@ CACHEABLE = {
     "repo.hex.pm": re.compile(r"^/(packages/[a-z0-9_]+|tarballs/[a-z0-9_]+-[A-Za-z0-9.+-]+\.tar)$"),
 }
 
+# A package's version list grows with every release, so it is reused only for
+# this many seconds (0: never reused). Tarballs and single releases never
+# change and are kept until purged.
+VERSION_LIST_TTL = int(os.environ.get("HEX_CACHE_VERSION_LIST_TTL", "300"))
+VERSION_LISTS = {
+    "hex.pm": re.compile(r"^/api/packages/[a-z0-9_]+$"),
+    "repo.hex.pm": re.compile(r"^/packages/[a-z0-9_]+$"),
+}
+
 # Recomputed from the body on replay; hop-by-hop headers must not be replayed.
 DROPPED_HEADERS = {"content-length", "transfer-encoding", "connection", "date", "age"}
 
@@ -44,6 +54,13 @@ def _entry(flow: http.HTTPFlow) -> pathlib.Path | None:
     return CACHE_DIR / request.pretty_host / request.path.lstrip("/")
 
 
+def _is_stale(flow: http.HTTPFlow, meta_file: pathlib.Path) -> bool:
+    request = flow.request
+    if not VERSION_LISTS[request.pretty_host].match(request.path):
+        return False
+    return time.time() - meta_file.stat().st_mtime >= VERSION_LIST_TTL
+
+
 def _record(event: str, flow: http.HTTPFlow) -> None:
     url = flow.request.pretty_host + flow.request.path
     logging.info("hex-cache %-5s %s", event, url)
@@ -58,6 +75,10 @@ def request(flow: http.HTTPFlow) -> None:
         return
     meta_file = entry / "meta.json"
     if not meta_file.exists():
+        _record("MISS", flow)
+        return
+    if _is_stale(flow, meta_file):
+        flow.metadata["hex_cache_refresh"] = True
         _record("MISS", flow)
         return
     meta = json.loads(meta_file.read_text())
@@ -94,7 +115,7 @@ def response(flow: http.HTTPFlow) -> None:
     (staging / "meta.json").write_text(
         json.dumps({"status": 200, "headers": headers})
     )
-    if (entry / "meta.json").exists():
+    if (entry / "meta.json").exists() and not flow.metadata.get("hex_cache_refresh"):
         shutil.rmtree(staging)
         return
     # The entry dir may already hold child entries (a package's releases), so
