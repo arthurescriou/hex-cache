@@ -2,7 +2,8 @@
 
 Serves a cached copy of every successful GET to the Hex API and repository,
 so a tarball or release is fetched from hex.pm at most once until it is
-purged. Version lists change with every release, so they expire.
+purged. Version lists change with every release: the API's expire and the
+repository's are never cached.
 """
 
 import json
@@ -25,17 +26,15 @@ ACCESS_LOG = pathlib.Path(os.environ.get("HEX_CACHE_LOG", "/log/access.log"))
 # publishing) is passed through untouched.
 CACHEABLE = {
     "hex.pm": re.compile(r"^/api/packages/[a-z0-9_]+(/releases/[A-Za-z0-9.+-]+)?$"),
-    "repo.hex.pm": re.compile(r"^/(packages/[a-z0-9_]+|tarballs/[a-z0-9_]+-[A-Za-z0-9.+-]+\.tar)$"),
+    # Not version lists (/packages/<name>): they change with every release.
+    "repo.hex.pm": re.compile(r"^/tarballs/[a-z0-9_]+-[A-Za-z0-9.+-]+\.tar$"),
 }
 
 # A package's version list grows with every release, so it is reused only for
 # this many seconds (0: never reused). Tarballs and single releases never
 # change and are kept until purged.
 VERSION_LIST_TTL = int(os.environ.get("HEX_CACHE_VERSION_LIST_TTL", "300"))
-VERSION_LISTS = {
-    "hex.pm": re.compile(r"^/api/packages/[a-z0-9_]+$"),
-    "repo.hex.pm": re.compile(r"^/packages/[a-z0-9_]+$"),
-}
+VERSION_LISTS = {"hex.pm": re.compile(r"^/api/packages/[a-z0-9_]+$")}
 
 # Recomputed from the body on replay; hop-by-hop headers must not be replayed.
 DROPPED_HEADERS = {"content-length", "transfer-encoding", "connection", "date", "age"}
@@ -56,7 +55,8 @@ def _entry(flow: http.HTTPFlow) -> pathlib.Path | None:
 
 def _is_stale(flow: http.HTTPFlow, meta_file: pathlib.Path) -> bool:
     request = flow.request
-    if not VERSION_LISTS[request.pretty_host].match(request.path):
+    pattern = VERSION_LISTS.get(request.pretty_host)
+    if not pattern or not pattern.match(request.path):
         return False
     return time.time() - meta_file.stat().st_mtime >= VERSION_LIST_TTL
 
