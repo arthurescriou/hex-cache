@@ -77,7 +77,11 @@ Run as `./bin/hexcache`, or put `bin/` on your `PATH`.
 | `hexcache clear`              | Empty the cache                                     |
 | `hexcache clear --metadata`   | Drop every version list, keep the tarballs          |
 
-Nothing expires. Version lists are not cached, so new releases show up at once.
+Tarballs and releases never expire. `repo.hex.pm` version lists are not cached.
+The `hex.pm` API's version list of a package is reused for 5 minutes (set
+`HEX_CACHE_VERSION_LIST_TTL`, in seconds, on the proxy; `0` disables it), so a
+new release shows up within that delay. `hexcache remove` forces it at once,
+with no restart.
 
 `hexcache status` reads `state/log/access.log`, one line per `HIT`, `MISS` or
 `STORE`, so its counters survive restarts and `clear`. "API calls saved" counts
