@@ -4,7 +4,7 @@ services:
   hex-cache:
     # Pulled from Docker Hub; `docker compose up -d --build` rebuilds it from
     # this checkout after editing the addon.
-    image: arthurescriou/hex-cache:0.1.0
+    image: arthurescriou/hex-cache:0.2.0
     build: .
     ports:
       - "127.0.0.1:8899:8080"

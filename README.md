@@ -52,7 +52,7 @@ docker run -d --name hex-cache --restart unless-stopped \
   -v ~/.hex-cache/cache:/cache \
   -v ~/.hex-cache/log:/log \
   -v ~/.hex-cache/ca:/home/mitmproxy/.mitmproxy \
-  arthurescriou/hex-cache:0.1.0
+  arthurescriou/hex-cache:0.2.0
 ```
 
 The CA appears in `~/.hex-cache/ca/mitmproxy-ca-cert.pem` a few seconds after the
